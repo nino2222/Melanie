@@ -1,50 +1,73 @@
-# Melanie
-Melanie is an online ensemble method enable to cope with concept drift with multi-sources. 
+# MELANIE
 
-Melanie is the first approach able to transfer knowledge between multiple data streaming sources in non-stationary environments. 
+MELANIE learns from a target stream and one or more source streams. It gives more weight to classifiers that perform well on recent target examples. The example below shows what happens when the same 100 target examples are available with zero, one or two sources.
 
-The full name is Multi-sourcE onLine TrAnsfer learning for Non-statIonary Environments. 
+[Paper at IJCNN 2019](https://doi.org/10.1109/IJCNN.2019.8852024) · [Open access paper](https://arxiv.org/abs/1901.02052v2) · [Algorithm](src/Melanie.java) · [Datasets](DataSet/)
 
-It has been accepted by IJCNN 2019, the reference is https://ieeexplore.ieee.org/document/8852024.
+## Run the example
 
-There is also an ArXiv version available now:
-Du, H., Minku, L.L. and Zhou, H., 2019. Multi-Source Transfer Learning for Non-Stationary Environments. arXiv preprint arXiv:1901.02052. 
-https://arxiv.org/pdf/1901.02052.pdf
+Install a **JDK 11 or later**. We tested JDK 11 and 21 on macOS. In a terminal, open the folder that contains `QuickStart.java` and run
 
-## Dependencies
-MOA-release-2018.6.0 <<<It may work with other versions, but we haven't tested with them>>>.
+```sh
+java QuickStart.java
+```
 
-poi-3.17 <<<It may work with other versions, but we haven't tested with them>>>.
+On the first run, the launcher downloads about 13.4 MiB from Maven Central, verifies each SHA-256 checksum and compiles the example. It keeps dependencies and build files in `.melanie/`. Subsequent runs work offline. You can use the JDK alone, without installing MOA or Maven separately.
 
-## DataSets
-I put all the datasets used in the experiments into repository.
- 
-For each experiment, we put different sources data into one arff.file. Each problem instance has three types associated data sets as follows format:
+The last line should start with **PASS**. The example uses Online Bagging with 10 Hoeffding trees, seed 1 and a forgetting factor of 0.9.
 
-name of data set_class size/Percentage of target_source size_m/s.arff
+| Sources | Source rows | Correct target predictions | Target accuracy |
+|---|---:|---:|---:|
+| None | 0 | 92 / 100 | 92.00% |
+| One | 10,000 | 93 / 100 | 93.00% |
+| Two | 20,000 | 95 / 100 | 95.00% |
 
-name of data set: This is the name of data set.
+These numbers check one run on the bundled no-drift data. The paper averages stochastic methods over 30 runs and searches a parameter grid. The example does not reproduce the full paper.
 
-class size/Percentage of target: For artifical data sets, this is the class size of target data. 
-For real world data sets, this is the percentage of source data we extracted from origenal data sets.
+## Try another stream
 
-source size: this is to indicate how many sources are used in the data set.
+Run Online Boosting on a stream with an abrupt change after 100 target examples.
 
-m/s: m means this data set can be used for Melanie. s means this data set can be used for other algorithms.
+```sh
+java QuickStart.java DataSet/AbruptDrift/ClassSize50/Output_Experiment2_50_1_m.arff boost 1 10 0.9
+```
 
-The data set Melanie used will have one additional feature before other features to indicate where the source comes from.
-For example, 1 means the instance comes from source 1 and 0 means the instance comes from the target domain. 
+This run scores 195 of 200 target examples correctly (97.50%). It reports accuracy over the whole target stream. To run another experiment, replace the file or the settings below.
 
-The three different types files contain target training examples in the same chronological order.
+| Argument, in order | Meaning | Default when omitted |
+|---|---|---|
+| File | Path to an `_m.arff` file | Run the three checks above |
+| Method | `bag` for Online Bagging or `boost` for Online Boosting | `bag` |
+| Seed | Integer random seed for the base ensemble | 1 |
+| Trees | Positive number of trees per ensemble | 10 |
+| Theta | Forgetting factor between 0 and 1 | 0.9 |
 
-## Running Models
-Please copy and paste all the code into MOA's src folder.
+If you supply a later argument, include the earlier ones too. Quote paths that contain spaces. The example prints results to the terminal and leaves the data unchanged.
 
-There are two ways to run the models.
+## Choose or prepare a dataset
 
-First is using MOA's GUI.
+- Choose **`_m.arff`** for MELANIE. The first column is a numeric domain ID. Use 0 for the target and positive integers for sources. The last column is a binary nominal class. Keep all rows in arrival order.
+- `_0_m.arff` keeps the domain column and contains only target examples. Use it to measure performance without transfer. The corresponding `_0_s.arff` omits that column for baseline learners.
+- In `Output_Experiment1_50_2_m.arff`, 50 is the number of target examples per class and 2 is the number of sources. In ELEC2 and Weather, a folder such as `0.9` gives the nominal **source** fraction.
+- For a custom stream, match the [example header and rows](DataSet/NoDrift/ClassSize50/Output_Experiment1_50_0_m.arff). Include a class label in every row and save the file with the suffix `_m.arff`.
 
-Seconde is runing from command line by using MOA's command format.
+## Understand the score
 
-For example, java -Xmx$MEMORY -cp "$BASEDIR/lib/moa-2018.6.0:$BASEDIR/lib/*" -javaagent:$BASEDIR/lib/sizeofag-1.0.4.jar moa.DoTask "EvaluatePrequential -l (meta.Melanie -b (meta.OzaBag -e ensemble_size -r random_seed) -t theta_value -l lamda_value -a threshhold -i dataset_size -c concept_drift_position -u $i -f (output_path)) -s (ArffFileStream -f dataset_path)"
+[TargetAccuracy.java](examples/TargetAccuracy.java) predicts before training on each row. Every row contributes to learning. Only target rows contribute to the reported accuracy. A target example with no votes counts as incorrect, following the original evaluator.
 
+**If you use MOA directly**, its standard evaluation can include all 20,100 rows in the two-source example. That score answers a different question from accuracy on the 100 target rows. In the original MELANIE spreadsheet writer, `-i` counts target examples, `-u 1` selects the first output column and `-f` supplies the XLS path. The launcher bypasses the spreadsheet writer and reports the final cumulative target score without periodic resets or a sliding window.
+
+The launcher uses the [published code](src/Melanie.java) unchanged. In this version, `accuracyOption` controls both the loss margin and the cutoff for voting. The separate `lamdaOption` has no effect on that loss calculation. See [DuEvaluateModel.java](src/Others/DuEvaluateModel.java) for the original evaluation routines.
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| Java cannot find `QuickStart.java` | Open the repository root. Check that `java -version` and `javac -version` report JDK 11 or later. |
+| The download fails | Check access to `repo.maven.apache.org`. The exact files and checksums are in [QuickStart.java](QuickStart.java). |
+| The runner rejects an `_s.arff` file | Select the matching `_m.arff` stream that includes the domain column. |
+| MOA cannot find `meta.Melanie` or rejects `-e` or `-r` | The supplied class is in the default package. MOA 2018.6.0 uses `-s` for OzaBag ensemble size. The example sets the seed through the Java API. |
+
+## Citation
+
+Honghui Du, Leandro L. Minku and Huiyu Zhou. [Multi-Source Transfer Learning for Non-Stationary Environments](https://doi.org/10.1109/IJCNN.2019.8852024). International Joint Conference on Neural Networks (IJCNN), 2019.
